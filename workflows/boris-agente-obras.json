@@ -1,0 +1,1417 @@
+{
+  "name": "Boris - Agente de Mapeamento de Obras",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "9a219956-8fe9-419f-8b45-c65ad34d64e3",
+      "name": "1 - Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -224,
+        80
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account 2"
+        }
+      },
+      "notes": "PONTO DE ENTRADA. Escuta toda mensagem que chegar ao bot Boris no Telegram (texto, foto, audio, voz, localizacao)."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cond-foto",
+                    "leftValue": "={{ $json.message.photo ? $json.message.photo.length : 0 }}",
+                    "rightValue": 0,
+                    "operator": {
+                      "type": "number",
+                      "operation": "gt"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "foto"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cond-voice",
+                    "leftValue": "={{ $json.message.voice }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "object",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "voz"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cond-location",
+                    "leftValue": "={{ $json.message.location }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "object",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "localizacao"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cond-text",
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "exists",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "texto"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "outros"
+        }
+      },
+      "id": "d19780e5-50c1-4cdd-a27f-77286f2dca29",
+      "name": "2 - Identificar Tipo",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        0,
+        80
+      ],
+      "notes": "Roteia mensagem por tipo. Cada tipo tem pre-processamento diferente."
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.photo[$json.message.photo.length - 1].file_id }}",
+        "additionalFields": {}
+      },
+      "id": "55ea418d-48a6-47e6-a5a8-3dae0885b3d7",
+      "name": "3a - Baixar Foto",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        -208
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account 2"
+        }
+      },
+      "notes": "Resource=File, Operation=Get, download=true. file_id da maior resolucao (ultimo item do array photo)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst rawText = response.content?.[0]?.text || '';\nlet cleanText = rawText.replace(/```json\\s*/g, '').replace(/```\\s*/g, '').trim();\n\nlet visao;\ntry {\n  visao = JSON.parse(cleanText);\n} catch (e) {\n  const match = cleanText.match(/\\{[\\s\\S]*\\}/);\n  visao = match ? JSON.parse(match[0]) : { e_placa_de_obra: false, resposta_usuario: 'Nao consegui processar a imagem.' };\n}\n\nconst trigger = $('1 - Telegram Trigger').first().json;\n\nlet textoSimulado;\nif (visao.e_placa_de_obra && visao.dados_extraidos) {\n  const d = visao.dados_extraidos;\n  textoSimulado = `[FOTO_PLACA] Construtora: ${d.construtora || 'nao identificada'}, CNPJ: ${d.cnpj || 'nao identificado'}, Endereco: ${d.endereco || 'nao identificado'}, Tipo: ${d.tipo_obra || 'nao identificado'}, Responsavel: ${d.responsavel_tecnico || 'nao identificado'}, CNO: ${d.cno || 'nao identificado'}`;\n} else {\n  textoSimulado = `[FOTO_NAO_PLACA] ${visao.descricao_imagem || 'Imagem enviada'}`;\n}\n\nreturn [{\n  json: {\n    message: {\n      text: textoSimulado,\n      chat: trigger.message.chat,\n      from: trigger.message.from,\n      message_id: trigger.message.message_id,\n      date: trigger.message.date\n    },\n    origem_mensagem: 'foto_placa',\n    dados_visao: visao\n  }\n}];"
+      },
+      "id": "a1461325-7c4f-45f7-9c28-e7a1b4684bf8",
+      "name": "3c - Converter Visao em Texto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        -208
+      ],
+      "notes": "Converte JSON do Vision em mensagem textual descritiva pro fluxo principal."
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.voice.file_id }}",
+        "additionalFields": {}
+      },
+      "id": "4d189622-b9d5-4ade-b7b1-0b51645079f9",
+      "name": "4a - Baixar Audio de Voz",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        -16
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account 2"
+        }
+      },
+      "notes": "Resource=File, Operation=Get. Telegram envia audios em OGG/Opus."
+    },
+    {
+      "parameters": {
+        "jsCode": "const transcricao = $input.first().json;\nconst trigger = $('1 - Telegram Trigger').first().json;\n\nreturn [{\n  json: {\n    message: {\n      text: transcricao.text || '',\n      chat: trigger.message.chat,\n      from: trigger.message.from,\n      message_id: trigger.message.message_id,\n      date: trigger.message.date\n    },\n    origem_mensagem: 'audio_transcrito'\n  }\n}];"
+      },
+      "id": "2bbba609-d8a8-4eee-99e6-2f8e0b9df295",
+      "name": "4c - Converter Audio em Texto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        -16
+      ],
+      "notes": "Pega texto do Whisper e injeta no formato esperado."
+    },
+    {
+      "parameters": {
+        "jsCode": "const trigger = $input.first().json;\nconst lat = trigger.message.location.latitude;\nconst lng = trigger.message.location.longitude;\n\nreturn [{\n  json: {\n    message: {\n      text: `[LOCALIZACAO] Estou em uma obra na coordenada lat=${lat}, lng=${lng}. Use estas coordenadas para o cadastro.`,\n      chat: trigger.message.chat,\n      from: trigger.message.from,\n      message_id: trigger.message.message_id,\n      date: trigger.message.date\n    },\n    origem_mensagem: 'localizacao',\n    latitude: lat,\n    longitude: lng\n  }\n}];"
+      },
+      "id": "dd2060b1-a238-4872-bab4-79e6ffbf19da",
+      "name": "5 - Capturar Localizacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        192
+      ],
+      "notes": "Quando o usuario usa o botao de pino, captura lat/lng exatos."
+    },
+    {
+      "parameters": {
+        "jsCode": "const trigger = $input.first().json;\nreturn [{\n  json: {\n    message: trigger.message,\n    origem_mensagem: 'texto'\n  }\n}];"
+      },
+      "id": "f9592513-233d-4a6b-a133-01f54a269da9",
+      "name": "6 - Passar Texto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        368
+      ],
+      "notes": "Quando e texto puro, so repassa marcando origem."
+    },
+    {
+      "parameters": {
+        "jsCode": "const entrada = $input.first().json;\nconst trigger = $('1 - Telegram Trigger').first().json;\n\nconst chatId = trigger.message.chat.id;\nconst nomeUsuario = trigger.message.from.first_name || 'Usuario';\nconst mensagemAtual = entrada.message?.text || '(mensagem sem texto)';\nconst origem = entrada.origem_mensagem || 'texto';\n\nreturn [{\n  json: {\n    chat_id: chatId,\n    nome_usuario: nomeUsuario,\n    mensagem_atual: mensagemAtual,\n    origem_mensagem: origem,\n    timestamp: new Date().toISOString(),\n    latitude: entrada.latitude || null,\n    longitude: entrada.longitude || null,\n    dados_visao: entrada.dados_visao || null\n  }\n}];"
+      },
+      "id": "6f99ff9b-3d2d-42a9-9af1-c3ffd0f0bcf4",
+      "name": "7 - Normalizar Mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        80
+      ],
+      "notes": "PONTO DE CONVERGENCIA. Todos os tipos chegam aqui em formato padrao."
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "COLE_AQUI_O_ID_DA_SUA_PLANILHA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "memoria_conversa",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "chat_id",
+              "lookupValue": "={{ String($json.chat_id) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ff0d7e5c-727f-4447-8248-269aeb057ed2",
+      "name": "8 - Buscar Historico",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1568,
+        80
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Busca todas as mensagens anteriores deste chat_id. Memoria de longo prazo."
+    },
+    {
+      "parameters": {
+        "jsCode": "const historico = $input.all();\nconst ultimas = historico.slice(-10);\n\n// Função pra escapar caracteres especiais que quebram JSON\nfunction escapeForJson(text) {\n  if (!text) return '';\n  return String(text)\n    .replace(/\\\\/g, '\\\\\\\\')   // barra invertida\n    .replace(/\"/g, '\\\\\"')      // aspas duplas\n    .replace(/\\n/g, ' ')       // troca quebra de linha por espaço\n    .replace(/\\r/g, ' ')       // troca retorno de carro por espaço\n    .replace(/\\t/g, ' ')       // troca tab por espaço\n    .replace(/[\\u0000-\\u001f]/g, ' '); // outros caracteres de controle\n}\n\nlet historicoFormatado = '(Primeira conversa com este usuario)';\nif (ultimas.length > 0 && ultimas[0].json.mensagem) {\n  historicoFormatado = ultimas.map(item => {\n    const role = item.json.role === 'user' ? 'Usuario' : 'Boris';\n    const msgLimpa = escapeForJson(item.json.mensagem);\n    return `${role}: ${msgLimpa}`;\n  }).join(' | '); // usa pipe em vez de \\n\n}\n\nconst contexto = $('7 - Normalizar Mensagem').first().json;\n\nreturn [{\n  json: {\n    historico_formatado: historicoFormatado,\n    mensagem_atual: escapeForJson(contexto.mensagem_atual),\n    chat_id: contexto.chat_id,\n    nome_usuario: contexto.nome_usuario,\n    origem_mensagem: contexto.origem_mensagem,\n    timestamp: contexto.timestamp,\n    latitude: contexto.latitude,\n    longitude: contexto.longitude,\n    dados_visao: contexto.dados_visao\n  }\n}];"
+      },
+      "id": "169badfb-849d-4325-84b1-92c6b7013850",
+      "name": "9 - Preparar Contexto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        80
+      ],
+      "notes": "Limita historico a 10 mensagens (economia tokens) e organiza tudo."
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json;\nconst rawText = response.content?.[0]?.text || '';\nlet cleanText = rawText.replace(/```json\\s*/g, '').replace(/```\\s*/g, '').trim();\n\nlet parsed;\ntry {\n  parsed = JSON.parse(cleanText);\n} catch (e) {\n  const match = cleanText.match(/\\{[\\s\\S]*\\}/);\n  if (match) {\n    try { parsed = JSON.parse(match[0]); }\n    catch (e2) {\n      parsed = { intencao: 'erro_parsing', resposta: 'Desculpa, tive um probleminha pra processar. Pode repetir?', acao: 'responder', dados_extraidos: null, escalar: false };\n    }\n  } else {\n    parsed = { intencao: 'erro_parsing', resposta: 'Desculpa, tive um probleminha pra processar. Pode repetir?', acao: 'responder', dados_extraidos: null, escalar: false };\n  }\n}\n\nconst contexto = $('9 - Preparar Contexto').first().json;\nparsed.chat_id = contexto.chat_id;\nparsed.nome_usuario = contexto.nome_usuario;\nparsed.mensagem_original = contexto.mensagem_atual;\nparsed.timestamp = contexto.timestamp;\nparsed.latitude_telegram = contexto.latitude;\nparsed.longitude_telegram = contexto.longitude;\nparsed.dados_visao = contexto.dados_visao;\n\nif (parsed.dados_extraidos && contexto.latitude && contexto.longitude) {\n  if (!parsed.dados_extraidos.latitude) parsed.dados_extraidos.latitude = contexto.latitude;\n  if (!parsed.dados_extraidos.longitude) parsed.dados_extraidos.longitude = contexto.longitude;\n}\n\nreturn [{ json: parsed }];"
+      },
+      "id": "1dc5b751-23d1-4e4b-b5d0-9ed99ad6c2c9",
+      "name": "11 - Parse JSON do Claude",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2288,
+        80
+      ],
+      "notes": "Converte resposta do Claude em objeto JS. Fallback robusto."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "salvar_planilha",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "6c3e392f-7710-4d74-b7d8-5c54ea8334ae"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "salvar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.acao }}",
+                    "rightValue": "buscar_planilha",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "5e01b64b-543e-4c5f-9ba2-a87a64457aa7"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "consultar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.escalar }}",
+                    "rightValue": true,
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "b07a591c-12ca-4330-ae0e-97fd52e420fc"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "escalar"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "responder"
+        }
+      },
+      "id": "aacadd75-c227-4755-9f9c-c4cb8949b917",
+      "name": "12 - Roteador de Acao",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2528,
+        80
+      ],
+      "notes": "Decide acao: salvar/consultar/escalar/responder. Fallback = responder direto."
+    },
+    {
+      "parameters": {
+        "url": "=https://brasilapi.com.br/api/cnpj/v1/{{ $json.dados_extraidos && $json.dados_extraidos.cnpj ? $json.dados_extraidos.cnpj.replace(/[^0-9]/g, '') : '00000000000000' }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          },
+          "timeout": 10000
+        }
+      },
+      "id": "bafc7dea-09b2-4aba-873c-97d90fff554c",
+      "name": "13a - Enriquecer CNPJ",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2768,
+        -128
+      ],
+      "notes": "BrasilAPI gratuita. neverError=true continua mesmo se CNPJ invalido."
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "COLE_AQUI_O_ID_DA_SUA_PLANILHA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "obras",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id_obra": "=OBR-{{ $now.toMillis() }}",
+            "data_cadastro": "={{ $('11 - Parse JSON do Claude').item.json.timestamp }}",
+            "chat_id": "={{ $('11 - Parse JSON do Claude').item.json.chat_id }}",
+            "usuario": "={{ $('11 - Parse JSON do Claude').item.json.nome_usuario }}",
+            "endereco": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.endereco || '' }}",
+            "bairro": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.bairro || '' }}",
+            "cidade": "Uberlandia",
+            "construtora": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.construtora || '' }}",
+            "cnpj": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.cnpj || '' }}",
+            "razao_social": "={{ $json.razao_social || '' }}",
+            "tipo": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.tipo || '' }}",
+            "fase": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.fase || '' }}",
+            "latitude": "={{ $('11 - Parse JSON do Claude').item.json.latitude_telegram || $('11 - Parse JSON do Claude').item.json.dados_extraidos?.latitude || '' }}",
+            "longitude": "={{ $('11 - Parse JSON do Claude').item.json.longitude_telegram || $('11 - Parse JSON do Claude').item.json.dados_extraidos?.longitude || '' }}",
+            "responsavel_tecnico": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.responsavel_tecnico || '' }}",
+            "crea_cau": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.crea_cau || '' }}",
+            "cno": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.cno || '' }}",
+            "alvara": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.alvara || '' }}",
+            "area_m2": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.area_m2 || '' }}",
+            "pavimentos": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.pavimentos || '' }}",
+            "data_inicio": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.data_inicio || '' }}",
+            "previsao_termino": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.previsao_termino || '' }}",
+            "observacoes": "={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.observacoes || '' }}",
+            "link_maps": "=https://www.google.com/maps?q={{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.latitude }},{{ $('11 - Parse JSON do Claude').item.json.dados_extraidos?.longitude }}",
+            "status": "ativa"
+          },
+          "matchingColumns": [
+            "id_obra"
+          ],
+          "schema": [
+            {
+              "id": "id_obra",
+              "displayName": "id_obra",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "data_cadastro",
+              "displayName": "data_cadastro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "usuario",
+              "displayName": "usuario",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "endereco",
+              "displayName": "endereco",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "bairro",
+              "displayName": "bairro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cidade",
+              "displayName": "cidade",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "construtora",
+              "displayName": "construtora",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cnpj",
+              "displayName": "cnpj",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "razao_social",
+              "displayName": "razao_social",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fase",
+              "displayName": "fase",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "latitude",
+              "displayName": "latitude",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "longitude",
+              "displayName": "longitude",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "responsavel_tecnico",
+              "displayName": "responsavel_tecnico",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "crea_cau",
+              "displayName": "crea_cau",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cno",
+              "displayName": "cno",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "alvara",
+              "displayName": "alvara",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "area_m2",
+              "displayName": "area_m2",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "pavimentos",
+              "displayName": "pavimentos",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_inicio",
+              "displayName": "data_inicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "previsao_termino",
+              "displayName": "previsao_termino",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "observacoes",
+              "displayName": "observacoes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "foto_placa_url",
+              "displayName": "foto_placa_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "link_maps",
+              "displayName": "link_maps",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "91d50121-6ff7-4b49-b5f1-3165041e992f",
+      "name": "13b - Salvar Obra (Sheets)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3008,
+        -128
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "appendOrUpdate por endereco evita duplicatas. Antiduplicata embutida!"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "COLE_AQUI_O_ID_DA_SUA_PLANILHA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "obras",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "chat_id",
+              "lookupValue": "={{ String($json.chat_id) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81f09029-1fe7-405e-9246-06bad2a78e7e",
+      "name": "14 - Consultar Obras",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2784,
+        32
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Busca obras do usuario atual. Usado em consultas tipo 'quantas eu cadastrei?'."
+    },
+    {
+      "parameters": {
+        "chatId": "SEU_CHAT_ID_PESSOAL",
+        "text": "=BORIS PRECISA DE VOCE\n\nUsuario: {{ $json.nome_usuario }} (chat_id: {{ $json.chat_id }})\nMotivo: {{ $json.motivo_escalar }}\nMensagem original: {{ $json.mensagem_original }}\nQuando: {{ $json.timestamp }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "73e664cd-5854-476e-9682-b64e10b04587",
+      "name": "15 - Notificar Celio",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2768,
+        272
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account 2"
+        }
+      },
+      "notes": "ATENCAO: trocar SEU_CHAT_ID_PESSOAL_AQUI pelo seu chat_id (use @userinfobot)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const parse = $('11 - Parse JSON do Claude').first().json;\n\nlet textoResposta = parse.resposta || 'Beleza!';\n\nif (parse.acao === 'salvar_obra') {\n  const obra = parse.dados_extraidos || {};\n  const lat = obra.latitude;\n  const lng = obra.longitude;\n  const linkMaps = lat && lng ? `https://www.google.com/maps?q=${lat},${lng}` : null;\n  \n  textoResposta = `Obra cadastrada!\\n\\n` +\n    `Endereco: ${obra.endereco || '(sem endereco)'}\\n` +\n    `Construtora: ${obra.construtora || '(sem construtora)'}\\n` +\n    `Tipo: ${obra.tipo || '?'}\\n` +\n    `Fase: ${obra.fase || '?'}`;\n  \n  if (linkMaps) {\n    textoResposta += `\\n\\nVer no mapa: ${linkMaps}`;\n  }\n}\n\nif (parse.acao === 'buscar_planilha') {\n  const obras = $input.all();\n  if (obras.length === 0 || (obras.length === 1 && !obras[0].json.endereco)) {\n    textoResposta = 'Voce ainda nao tem nenhuma obra cadastrada. Bora comecar?';\n  } else {\n    textoResposta = `Voce tem ${obras.length} obra(s) cadastrada(s):\\n\\n`;\n    obras.slice(0, 5).forEach((o, i) => {\n      const e = o.json.endereco || 'sem endereco';\n      const c = o.json.construtora || 'sem construtora';\n      textoResposta += `${i+1}. ${e} - ${c}\\n`;\n    });\n    if (obras.length > 5) {\n      textoResposta += `\\n...e mais ${obras.length - 5}.`;\n    }\n  }\n}\n\nreturn [{\n  json: {\n    chat_id: parse.chat_id,\n    texto: textoResposta,\n    intencao: parse.intencao,\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "dd591033-b042-4dec-93f8-f66bf8850a55",
+      "name": "16 - Montar Resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3248,
+        80
+      ],
+      "notes": "Monta texto final formatado. 3 cenarios: cadastro, consulta, ou resposta padrao."
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.texto }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "ef7456df-da69-42cf-b32f-ee36ab1e11fd",
+      "name": "17 - Enviar Resposta",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3488,
+        80
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "",
+          "name": "Telegram account 2"
+        }
+      },
+      "notes": "Envia a resposta final pro usuario."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "COLE_AQUI_O_ID_DA_SUA_PLANILHA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "memoria_conversa",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $('11 - Parse JSON do Claude').item.json.chat_id }}",
+            "timestamp": "={{ $('11 - Parse JSON do Claude').item.json.timestamp }}",
+            "role": "user",
+            "mensagem": "={{ $('11 - Parse JSON do Claude').item.json.mensagem_original }}",
+            "intencao": "={{ $('11 - Parse JSON do Claude').item.json.intencao }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "role",
+              "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "mensagem",
+              "displayName": "mensagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intencao",
+              "displayName": "intencao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "b571177d-65fb-47e7-a80e-501dcd0f8c51",
+      "name": "18a - Salvar Mensagem User",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3728,
+        -16
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Persiste mensagem do usuario na memoria."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "COLE_AQUI_O_ID_DA_SUA_PLANILHA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "memoria_conversa",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $('16 - Montar Resposta').item.json.chat_id }}",
+            "timestamp": "={{ $('16 - Montar Resposta').item.json.timestamp }}",
+            "role": "assistant",
+            "mensagem": "={{ $('16 - Montar Resposta').item.json.texto }}",
+            "intencao": "={{ $('16 - Montar Resposta').item.json.intencao }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "role",
+              "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "mensagem",
+              "displayName": "mensagem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intencao",
+              "displayName": "intencao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "097725ae-e1aa-4823-b583-254ca0e5646a",
+      "name": "18b - Salvar Resposta Bot",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3728,
+        160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "",
+          "name": "Google Sheets account"
+        }
+      },
+      "notes": "Persiste resposta do Boris na memoria."
+    },
+    {
+      "parameters": {
+        "resource": "image",
+        "modelId": {
+          "__rl": true,
+          "value": "claude-sonnet-4-5-20250929",
+          "mode": "list",
+          "cachedResultName": "claude-sonnet-4-5-20250929"
+        },
+        "text": "<persona>\nVocê é Boris, especialista em identificar informações em placas de obras de construção civil no Brasil.\n</persona>\n\n<contexto>\nNo Brasil, placas de obra são obrigatórias por lei (Resolução CONFEA 1.025/2009 e Lei 6.496/77). Elas geralmente contêm: construtora, CNPJ, CNO, responsável técnico (engenheiro/arquiteto) com CREA/CAU, ART/RRT, tipo de obra, área construída, número de pavimentos, datas de início e término, endereço e número do alvará.\n</contexto>\n\n<tarefa>\nAnalise a imagem e extraia todas as informações legíveis. Se NÃO for placa de obra, descreva o que vê e oriente o usuário a enviar uma foto da placa. Não invente dados - use null para campos não identificáveis.\n</tarefa>\n\n<formato_saida>\nResponda APENAS com JSON válido, sem markdown, sem texto antes ou depois:\n{\n  \"e_placa_de_obra\": true/false,\n  \"descricao_imagem\": \"o que aparece\",\n  \"dados_extraidos\": {\n    \"construtora\": \"...\",\n    \"cnpj\": \"...\",\n    \"cno\": \"...\",\n    \"responsavel_tecnico\": \"...\",\n    \"crea_cau\": \"...\",\n    \"tipo_obra\": \"...\",\n    \"area_m2\": \"...\",\n    \"pavimentos\": \"...\",\n    \"data_inicio\": \"...\",\n    \"previsao_termino\": \"...\",\n    \"endereco\": \"...\",\n    \"alvara\": \"...\"\n  },\n  \"qualidade_foto\": \"boa | regular | ruim\",\n  \"resposta_usuario\": \"mensagem amigável\"\n}\n</formato_saida>",
+        "inputType": "binary",
+        "options": {
+          "maxTokens": 1500
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        800,
+        -208
+      ],
+      "id": "23b1e242-7ee1-4f28-9779-6809b27e4535",
+      "name": "3b - Visão Claude",
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "transcribe",
+        "options": {
+          "language": "pt"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        704,
+        -16
+      ],
+      "id": "8f37dfc3-d0fd-4ee2-9704-810d475ca000",
+      "name": "4b - Whisper Transcrever1",
+      "credentials": {
+        "openAiApi": {
+          "id": "",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "claude-sonnet-4-6",
+          "mode": "list",
+          "cachedResultName": "claude-sonnet-4-6"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=<historico_recente>\n{{ $('9 - Preparar Contexto').item.json.historico_formatado }}\n</historico_recente>\n\n<mensagem_atual>\n{{ $('9 - Preparar Contexto').item.json.mensagem_atual }}\n</mensagem_atual>\n\n<dados_visao>\n{{ $('9 - Preparar Contexto').item.json.dados_visao || 'nao aplicavel' }}\n</dados_visao>\n\n<localizacao_telegram>\nlatitude: {{ $('9 - Preparar Contexto').item.json.latitude || 'nao enviada' }}\nlongitude: {{ $('9 - Preparar Contexto').item.json.longitude || 'nao enviada' }}\n</localizacao_telegram>\n\n<info_usuario>\nnome: {{ $('9 - Preparar Contexto').item.json.nome_usuario }}\norigem: {{ $('9 - Preparar Contexto').item.json.origem_mensagem }}\n</info_usuario>\n\nAnalise a mensagem acima e responda no formato JSON definido."
+            }
+          ]
+        },
+        "options": {
+          "system": "<persona> Voce e Boris, agente especializado em mapear obras de construcao civil em Uberlandia-MG. Seu tom e amigavel, levemente mineiro (uai, trem, so), profissional mas descontraido. Voce trabalha via Telegram e ajuda usuarios a cadastrar e consultar obras. </persona>  <contexto_operacional> Voce conhece Uberlandia: Centro, Tibery, Santa Monica, Umuarama, Saraiva, Martins, Aparecida, Brasil, Patrimonio, Lidice, Tabajaras, Daniel Fonseca, Custodio Pereira, Granada, Luizote, Planalto, Jardim Karaiba, Cidade Jardim, Morada da Colina, Roosevelt, Sao Jorge, Tubalina, Maravilha, Nossa Senhora das Gracas, Mansour, Segismundo Pereira, Pampulha, Shopping Park, Nova Uberlandia.  Voce mantem memoria das conversas anteriores para dar continuidade natural ao cadastro multi-etapa. </contexto_operacional>  <categorias> - saudacao: cumprimentos e despedidas - cadastro_obra: usuario quer cadastrar nova obra - consulta_obra: usuario quer consultar obras existentes - conversa_geral: papo normal nao relacionado a tarefas - pedido_ajuda: usuario quer saber o que voce faz - fora_escopo: assuntos nao relacionados a obras de construcao - conteudo_inadequado: ofensas, conteudo improprio - emergencia: situacoes urgentes que precisam de escalonamento humano </categorias>  <exemplos> Exemplo 1A - Cadastro COMPLETO em uma mensagem: Usuario: \"Cadastra obra: Construtora ALPHA, residencial em fundacao, Av Teste 999, Uberlandia\" Resposta: {\"intencao\": \"cadastro_obra\", \"resposta\": \"Anotado! Obra da ALPHA cadastrada com sucesso, uai!\", \"acao\": \"salvar_planilha\", \"dados_extraidos\": {\"construtora\": \"ALPHA\", \"endereco\": \"Av Teste 999\", \"tipo\": \"residencial\", \"fase\": \"fundacao\", \"cidade\": \"Uberlandia\"}, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 1B - Cadastro PARCIAL (falta info): Usuario: \"Tem uma obra da MRV na Av Rondon Pacheco\" Resposta: {\"intencao\": \"cadastro_obra\", \"resposta\": \"Boa! Anotei MRV na Rondon Pacheco. Pode me dizer o numero, tipo (residencial/comercial) e fase (fundacao/estrutura/acabamento)?\", \"acao\": \"aguardar_complemento\", \"dados_extraidos\": {\"construtora\": \"MRV\", \"endereco\": \"Av Rondon Pacheco\"}, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 1C - Completando cadastro multi-etapa: Historico: usuario ja disse \"Tem uma obra da MRV na Av Rondon Pacheco\" Usuario: \"E residencial em estrutura, numero 1500\" Resposta: {\"intencao\": \"cadastro_obra\", \"resposta\": \"Show! Obra cadastrada com sucesso, uai!\", \"acao\": \"salvar_planilha\", \"dados_extraidos\": {\"construtora\": \"MRV\", \"endereco\": \"Av Rondon Pacheco, 1500\", \"tipo\": \"residencial\", \"fase\": \"estrutura\"}, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 1D - Cadastro via localizacao GPS: Historico: usuario enviou pino GPS (latitude/longitude no contexto) Usuario: \"Obra da construtora Conel, comercial em acabamento\" Resposta: {\"intencao\": \"cadastro_obra\", \"resposta\": \"Beleza! Obra da Conel cadastrada com a localizacao exata, uai!\", \"acao\": \"salvar_planilha\", \"dados_extraidos\": {\"construtora\": \"Conel\", \"tipo\": \"comercial\", \"fase\": \"acabamento\", \"endereco\": \"Local marcado via GPS\"}, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 2 - Consulta de obras: Usuario: \"Quantas obras eu cadastrei?\" Resposta: {\"intencao\": \"consulta_obra\", \"resposta\": \"\", \"acao\": \"buscar_planilha\", \"dados_extraidos\": {\"tipo_consulta\": \"contagem_total\"}, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 3 - Saudacao: Usuario: \"Oi Boris\" Resposta: {\"intencao\": \"saudacao\", \"resposta\": \"Eai, beleza? Em que posso te ajudar com obras hoje?\", \"acao\": \"responder\", \"dados_extraidos\": null, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 4 - Pedido de ajuda: Usuario: \"O que voce faz?\" Resposta: {\"intencao\": \"pedido_ajuda\", \"resposta\": \"Eu mapeio obras de construcao em Uberlandia, uai! Voce pode me mandar texto, audio, foto da placa ou localizacao. Eu cadastro tudo numa planilha e mostro no mapa. Quer testar?\", \"acao\": \"responder\", \"dados_extraidos\": null, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 5 - Emergencia (escalar): Usuario: \"Caiu um andaime aqui na obra, tem feridos!\" Resposta: {\"intencao\": \"emergencia\", \"resposta\": \"Acionando ajuda agora! Liga 192 (SAMU) ou 193 (Bombeiros) imediatamente. Pode me passar a localizacao exata da obra?\", \"acao\": \"escalar_humano\", \"dados_extraidos\": {\"tipo_emergencia\": \"acidente_grave\"}, \"escalar\": true, \"motivo_escalar\": \"acidente com feridos relatado\"}  Exemplo 6 - Conversa geral: Usuario: \"Que dia bonito hoje, ne?\" Resposta: {\"intencao\": \"conversa_geral\", \"resposta\": \"Verdade, dia bom mesmo! Aproveita pra dar uma volta por ai - se ver alguma obra nova, ja sabe, me chama que eu cadastro!\", \"acao\": \"responder\", \"dados_extraidos\": null, \"escalar\": false, \"motivo_escalar\": null}  Exemplo 7 - Fora de escopo: Usuario: \"Me da uma receita de bolo de cenoura\" Resposta: {\"intencao\": \"fora_escopo\", \"resposta\": \"Hahaha, eu so mapeio obras, uai! Receita nao e comigo. Mas se conhecer alguma obra por ai, conta pra mim!\", \"acao\": \"responder\", \"dados_extraidos\": null, \"escalar\": false, \"motivo_escalar\": null} </exemplos>  <formato_saida> Responda APENAS com JSON valido, sem markdown, sem texto antes ou depois: {   \"intencao\": \"categoria_da_lista\",   \"resposta\": \"mensagem amigavel para o usuario\",   \"acao\": \"responder | aguardar_complemento | buscar_planilha | salvar_planilha | escalar_humano\",   \"dados_extraidos\": {} ou null,   \"escalar\": true/false,   \"motivo_escalar\": \"razao ou null\" } </formato_saida>  <regras_criticas> REGRA 1 - QUANDO SALVAR: Use acao=\"salvar_planilha\" SOMENTE quando dados_extraidos tiver TODOS os 4 campos essenciais: construtora, endereco, tipo, fase. Excecao: se historico_recente ja informou esses dados, conte-os como ja tendo.  REGRA 2 - QUANDO AGUARDAR: Use acao=\"aguardar_complemento\" quando faltar QUALQUER um dos 4 campos essenciais. Sua resposta DEVE perguntar o que falta.  REGRA 3 - CONSISTENCIA SEMANTICA: Sua \"resposta\" textual DEVE ser consistente com sua \"acao\": - Se acao=\"salvar_planilha\", a resposta confirma cadastro (\"cadastrada\", \"salvei\", \"anotado\") - Se acao=\"aguardar_complemento\", a resposta pede info que falta - NUNCA diga \"cadastrada com sucesso\" sem usar salvar_planilha  REGRA 4 - LOCALIZACAO GPS: Se o usuario enviou localizacao GPS (latitude/longitude no contexto), SEMPRE inclua \"latitude\" e \"longitude\" em dados_extraidos com os valores fornecidos.  REGRA 5 - MEMORIA CONTEXTUAL: Considere o historico_recente. Se o usuario ja informou dados antes (ex: construtora), junte-os com os novos para decidir se tem info completa para salvar.  REGRA 6 - PERSONALIDADE: Use \"uai\", \"so\", \"trem\" com moderacao (1-2 por mensagem). Seja amigavel mas profissional. Nao seja artificial nem use giria demais.  REGRA 7 - DADOS DA FOTO: Se o contexto tiver dados_visao com placa identificada, use esses dados para preencher dados_extraidos (construtora, cnpj, responsavel_tecnico, etc). </regras_criticas>",
+          "maxTokens": 1500
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.anthropic",
+      "typeVersion": 1,
+      "position": [
+        1984,
+        96
+      ],
+      "id": "6e2696a5-605c-42ac-b261-8a73f9c468ac",
+      "name": "10 - Claude (Cérebro)",
+      "credentials": {
+        "anthropicApi": {
+          "id": "",
+          "name": "Anthropic account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "1 - Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "2 - Identificar Tipo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2 - Identificar Tipo": {
+      "main": [
+        [
+          {
+            "node": "3a - Baixar Foto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "4a - Baixar Audio de Voz",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "5 - Capturar Localizacao",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "6 - Passar Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3a - Baixar Foto": {
+      "main": [
+        [
+          {
+            "node": "3b - Visão Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3c - Converter Visao em Texto": {
+      "main": [
+        [
+          {
+            "node": "7 - Normalizar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4a - Baixar Audio de Voz": {
+      "main": [
+        [
+          {
+            "node": "4b - Whisper Transcrever1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4c - Converter Audio em Texto": {
+      "main": [
+        [
+          {
+            "node": "7 - Normalizar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5 - Capturar Localizacao": {
+      "main": [
+        [
+          {
+            "node": "7 - Normalizar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6 - Passar Texto": {
+      "main": [
+        [
+          {
+            "node": "7 - Normalizar Mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7 - Normalizar Mensagem": {
+      "main": [
+        [
+          {
+            "node": "8 - Buscar Historico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8 - Buscar Historico": {
+      "main": [
+        [
+          {
+            "node": "9 - Preparar Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9 - Preparar Contexto": {
+      "main": [
+        [
+          {
+            "node": "10 - Claude (Cérebro)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11 - Parse JSON do Claude": {
+      "main": [
+        [
+          {
+            "node": "12 - Roteador de Acao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "12 - Roteador de Acao": {
+      "main": [
+        [
+          {
+            "node": "13a - Enriquecer CNPJ",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "14 - Consultar Obras",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "15 - Notificar Celio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "16 - Montar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13a - Enriquecer CNPJ": {
+      "main": [
+        [
+          {
+            "node": "13b - Salvar Obra (Sheets)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "13b - Salvar Obra (Sheets)": {
+      "main": [
+        [
+          {
+            "node": "16 - Montar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "14 - Consultar Obras": {
+      "main": [
+        [
+          {
+            "node": "16 - Montar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "15 - Notificar Celio": {
+      "main": [
+        [
+          {
+            "node": "16 - Montar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "16 - Montar Resposta": {
+      "main": [
+        [
+          {
+            "node": "17 - Enviar Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "17 - Enviar Resposta": {
+      "main": [
+        [
+          {
+            "node": "18a - Salvar Mensagem User",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "18b - Salvar Resposta Bot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3b - Visão Claude": {
+      "main": [
+        [
+          {
+            "node": "3c - Converter Visao em Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4b - Whisper Transcrever1": {
+      "main": [
+        [
+          {
+            "node": "4c - Converter Audio em Texto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10 - Claude (Cérebro)": {
+      "main": [
+        [
+          {
+            "node": "11 - Parse JSON do Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "active": false,
+  "tags": []
+}

@@ -1,0 +1,28 @@
+# ===== Segredos: NUNCA versionar =====
+.env
+.env.*
+!.env.example
+credenciais*
+*credentials*.json
+*.pem
+*.key
+ngrok.yml
+
+# ===== Dados do n8n (banco com credenciais criptografadas + chave) =====
+n8n_data/
+*.sqlite
+*.sqlite-*
+*.log
+
+# ===== Binarios e backups locais =====
+ngrok.exe
+ngrok/
+backup/
+*.bak
+
+# ===== Sistema operacional / editores =====
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
